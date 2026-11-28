@@ -78,6 +78,11 @@ No hard dependencies. Optional runtime compatibility is built in for:
 - **NeoForge / Forge:** `config/realweather-common.toml`
 - **Fabric:** `config/realweather.json`
 
+## Feedback & Bug Reports
+
+Found a bug, visual glitch, or have an idea for a new feature or mod compatibility?  
+I would be very happy to hear your **bug reports, suggestions, and feedback** — please open an issue on **[GitHub Issues](../../issues)**!
+
 ## License
 
 [MIT License](LICENSE)
