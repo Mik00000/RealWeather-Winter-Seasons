@@ -9,7 +9,9 @@
   ],
   "client": [
     "BiomeClientMixin",
-    "LevelMixin"
+    "LevelMixin",
+    "VoxySectionRendererMixin",
+    "VoxyShaderLoaderMixin"
   ],
   "injectors": {
     "defaultRequire": 1

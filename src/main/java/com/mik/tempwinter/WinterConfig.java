@@ -60,6 +60,7 @@ public final class WinterConfig {
     public static final ModConfigSpec.BooleanValue YIELD_TO_SNOW_REAL_MAGIC;
     public static final ModConfigSpec.BooleanValue DISTANT_HORIZONS_INTEGRATION;
     public static final ModConfigSpec.IntValue DISTANT_HORIZONS_REFRESH_SECONDS;
+    public static final ModConfigSpec.BooleanValue VOXY_INTEGRATION;
     public static final ModConfigSpec.BooleanValue WINTER_WATER_COLOR;
     public static final ModConfigSpec.BooleanValue WINTER_FOG;
     public static final ModConfigSpec.BooleanValue FOG_WITH_SHADERS;
@@ -260,6 +261,9 @@ public final class WinterConfig {
         DISTANT_HORIZONS_REFRESH_SECONDS = builder
                 .comment("Minimum cooldown in seconds between Distant Horizons LOD render-cache refreshes when weather or snow depth changes.")
                 .defineInRange("distantHorizonsRefreshSeconds", 15, 3, 300);
+        VOXY_INTEGRATION = builder
+                .comment("Dynamically render snow, winter frost, and frozen ice on Voxy LODs (supports Fabric Voxy and unofficial NeoForge ports).")
+                .define("voxyIntegration", true);
         builder.pop();
 
         SPEC = builder.build();

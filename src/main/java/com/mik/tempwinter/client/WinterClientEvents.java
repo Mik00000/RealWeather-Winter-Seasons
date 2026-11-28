@@ -2,6 +2,7 @@ package com.mik.tempwinter.client;
 
 import com.mik.tempwinter.WinterConfig;
 import com.mik.tempwinter.compat.DistantHorizonsCompat;
+import com.mik.tempwinter.compat.VoxyCompat;
 import com.mik.tempwinter.weather.ClientWeatherState;
 import com.mik.tempwinter.weather.RealWeatherService;
 import net.minecraft.client.Minecraft;
@@ -49,6 +50,7 @@ public final class WinterClientEvents {
     private static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientWeatherState.reset();
         DistantHorizonsCompat.resetClientState();
+        VoxyCompat.resetClientState();
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {
@@ -58,6 +60,7 @@ public final class WinterClientEvents {
         if (level != null) {
             ClientWeatherState.setInOverworld(level.dimension().equals(Level.OVERWORLD));
             DistantHorizonsCompat.tickClient(mc);
+            VoxyCompat.tickClient(mc);
         }
         if (!WinterConfig.isEnabled()) {
             return;
