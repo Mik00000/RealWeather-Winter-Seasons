@@ -74,6 +74,10 @@ public final class RealWeatherService {
     private static volatile int resolvedUtcOffsetSeconds = ZoneId.systemDefault().getRules().getOffset(Instant.now()).getTotalSeconds();
     private static long ticksUntilNextFetch = 20L;
 
+    private static volatile boolean firstSyncCompleted = false;
+    private static volatile double lastQueuedDepthM = -1.0;
+    private static volatile boolean lastQueuedFreeze = false;
+    private static volatile boolean lastQueuedThaw = false;
     private static volatile Path stateFilePath = null;
     private static volatile long lastSavedEpochSec = 0L;
     private static volatile double lastSavedSnowDepthM = 0.0;
@@ -191,6 +195,10 @@ public final class RealWeatherService {
 
     public static boolean isOfflineThawActive() {
         return offlineThawUntilEpochSec > 0L && Instant.now().getEpochSecond() < offlineThawUntilEpochSec;
+    }
+
+    public static boolean hasCompletedFirstSync() {
+        return firstSyncCompleted;
     }
 
     public static boolean hasOfflineThawAt(int y) {
@@ -322,6 +330,10 @@ public final class RealWeatherService {
         PacketDistributor.sendToAllPlayers(
                 new WinterWeatherPayload(true, currentIntensity, shouldUseRain(), currentTempC, currentWindKmh, SeasonCompat.isWinterActive(server.overworld()))
         );
+        if (normalized.equals("snow") || normalized.equals("rain") || normalized.equals("thunder")) {
+            firstSyncCompleted = true;
+            ChunkSnowSyncHelper.enqueueAllLoadedForCatchup();
+        }
         return true;
     }
 
@@ -414,7 +426,12 @@ public final class RealWeatherService {
         overrideTicksRemaining = -1L;
         tickingOverworld = true;
         ticksUntilNextFetch = 20L;
+        firstSyncCompleted = false;
+        lastQueuedDepthM = -1.0;
+        lastQueuedFreeze = false;
+        lastQueuedThaw = false;
         offlineThawChecked = false;
+        ChunkSnowSyncHelper.reset();
         offlineThawPeakTempC = -99.0;
         offlineThawUntilEpochSec = 0L;
         lastSavedEpochSec = 0L;
@@ -432,6 +449,7 @@ public final class RealWeatherService {
 
     public static void onServerStop() {
         saveWorldState(Instant.now().getEpochSecond(), currentTempC, currentSnowDepthM, offlineThawPeakTempC, offlineThawUntilEpochSec);
+        ChunkSnowSyncHelper.reset();
         fetchInFlight = false;
         pendingUpdate = null;
     }
@@ -498,6 +516,21 @@ public final class RealWeatherService {
                     String.format(Locale.ROOT, "%.2f", currentSnowDepthM));
         } else if (canPlaceSnowLayers() && currentIntensity > 0.25F) {
             offlineThawUntilEpochSec = 0L;
+        }
+
+        boolean freezeNow = canFreezeWater(320);
+        boolean thawNow = isOfflineThawActive() || canMeltSnow();
+        if (!firstSyncCompleted
+                || Math.abs(currentSnowDepthM - lastQueuedDepthM) >= 0.01
+                || freezeNow != lastQueuedFreeze
+                || thawNow != lastQueuedThaw) {
+            firstSyncCompleted = true;
+            lastQueuedDepthM = currentSnowDepthM;
+            lastQueuedFreeze = freezeNow;
+            lastQueuedThaw = thawNow;
+            ChunkSnowSyncHelper.enqueueAllLoadedForCatchup();
+        } else {
+            firstSyncCompleted = true;
         }
 
         ServerLevel overworld = server.overworld();

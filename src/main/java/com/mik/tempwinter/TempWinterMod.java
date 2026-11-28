@@ -5,6 +5,7 @@ import com.mik.tempwinter.compat.SableCompat;
 import com.mik.tempwinter.compat.SeasonCompat;
 import com.mik.tempwinter.compat.TemperatureModCompat;
 import com.mik.tempwinter.network.WinterWeatherPayload;
+import com.mik.tempwinter.weather.ChunkSnowSyncHelper;
 import com.mik.tempwinter.weather.HeatSourceHelper;
 import com.mik.tempwinter.weather.RealWeatherService;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -32,6 +33,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -42,6 +44,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.SleepFinishedTimeEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -68,6 +71,8 @@ public class TempWinterMod {
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onLevelTickPre);
         NeoForge.EVENT_BUS.addListener(this::onLevelTickPost);
+        NeoForge.EVENT_BUS.addListener(this::onChunkLoad);
+        NeoForge.EVENT_BUS.addListener(this::onChunkUnload);
         NeoForge.EVENT_BUS.addListener(this::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLogin);
         NeoForge.EVENT_BUS.addListener(this::onSleepFinishedTime);
@@ -99,8 +104,21 @@ public class TempWinterMod {
 
     private void onServerTick(ServerTickEvent.Post event) {
         RealWeatherService.tick(event.getServer());
+        ChunkSnowSyncHelper.tickCatchup(event.getServer());
         if (WinterConfig.isEnabled() && WinterConfig.FRICTION_MELTS_SNOW.get() && event.getServer().getTickCount() % 2 == 0) {
             SableCompat.tickFrictionSnowMelt(event.getServer().overworld());
+        }
+    }
+
+    private void onChunkLoad(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && event.getChunk() instanceof LevelChunk chunk) {
+            ChunkSnowSyncHelper.onChunkLoad(level, chunk);
+        }
+    }
+
+    private void onChunkUnload(ChunkEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            ChunkSnowSyncHelper.onChunkUnload(level, event.getChunk().getPos());
         }
     }
 

@@ -5,11 +5,11 @@ import com.mik.tempwinter.WinterConfig;
 import com.mik.tempwinter.client.ShaderAndModCompat;
 import com.mik.tempwinter.compat.SableCompat;
 import com.mik.tempwinter.compat.SeasonCompat;
+import com.mik.tempwinter.weather.ChunkSnowSyncHelper;
 import com.mik.tempwinter.weather.HeatSourceHelper;
 import com.mik.tempwinter.weather.RealWeatherService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.Level;
@@ -136,51 +136,7 @@ public class ServerLevelMixin {
 
     @Unique
     private static int tempwinter$computeColumnCapLayers(ServerLevel self, BlockPos top, BlockState ground, int maxBlocks) {
-        var groundId = BuiltInRegistries.BLOCK.getKey(ground.getBlock());
-        String fullGroundId = groundId.toString();
-        String groundPath = groundId.getPath();
-        if (ground.is(BlockTags.RAILS) || groundPath.contains("track")
-                || (ShaderAndModCompat.hasImmersiveWeathering() && groundPath.contains("icicle"))) {
-            return 0;
-        }
-        if (WinterConfig.PROTECT_CREATE_MACHINERY.get()) {
-            for (String kw : WinterConfig.CUSTOM_PROTECTED_KEYWORDS.get()) {
-                if (fullGroundId.equals(kw) || groundPath.contains(kw)) {
-                    return 0;
-                }
-            }
-        }
-        if (WinterConfig.HEAT_MELTS_SNOW.get() && HeatSourceHelper.hasHeatNearby(self, top, WinterConfig.HEAT_SOURCE_RADIUS.get())) {
-            return 0;
-        }
-        double noise01 = tempwinter$localDriftNoise01(top.getX(), top.getZ());
-        int fallbackDrift = WinterConfig.UNEVEN_DRIFTS.get()
-                ? tempwinter$localDriftCapLayers(noise01, maxBlocks)
-                : maxBlocks * 8;
-        int wallBonus = 0;
-        if (WinterConfig.WALL_DRIFT_BONUS.get()) {
-            for (Direction dir : Direction.Plane.HORIZONTAL) {
-                BlockState adj = self.getBlockState(top.relative(dir));
-                if (adj.isSolid() && !adj.is(Blocks.SNOW) && !adj.is(Blocks.SNOW_BLOCK) && !adj.is(BlockTags.DOORS)) {
-                    wallBonus = 4;
-                    break;
-                }
-            }
-        }
-        int worldY = SableCompat.getEffectiveWorldY(self, top);
-        int capLayers = RealWeatherService.getColumnSnowCapLayers(worldY, noise01, wallBonus, fallbackDrift);
-        if (capLayers <= 0) {
-            return 0;
-        }
-        if (WinterConfig.REDUCE_PATH_SNOW.get() && (ground.is(Blocks.DIRT_PATH)
-                || ground.is(Blocks.GRAVEL)
-                || ground.is(Blocks.COBBLESTONE)
-                || ground.is(Blocks.STONE_BRICKS)
-                || ground.is(Blocks.MOSSY_COBBLESTONE)
-                || ground.is(Blocks.SMOOTH_STONE))) {
-            return Math.min(capLayers, 3);
-        }
-        return capLayers;
+        return ChunkSnowSyncHelper.computeColumnCapLayers(self, top, ground, maxBlocks);
     }
 
     @Unique
@@ -552,42 +508,11 @@ public class ServerLevelMixin {
 
     @Unique
     private static double tempwinter$localDriftNoise01(int x, int z) {
-        double broad = tempwinter$smoothNoise(x / 8.0, z / 8.0);
-        double medium = tempwinter$smoothNoise(x / 3.5 + 31.7, z / 3.5 - 19.3);
-        double fine = tempwinter$hash01(x, z);
-        return Math.max(0.0, Math.min(1.0, broad * 0.70 + medium * 0.22 + fine * 0.08));
-    }
-
-    @Unique
-    private static int tempwinter$localDriftCapLayers(double t, int maxBlocks) {
-        int maxLayers = maxBlocks * 8;
-        int minLayers = Math.min(maxLayers, Math.max(3, maxLayers / 6));
-        return minLayers + (int) Math.round(t * (maxLayers - minLayers));
-    }
-
-    @Unique
-    private static double tempwinter$smoothNoise(double x, double z) {
-        int xi = (int) Math.floor(x);
-        int zi = (int) Math.floor(z);
-        double fx = x - xi;
-        double fz = z - zi;
-        fx = fx * fx * (3.0 - 2.0 * fx);
-        fz = fz * fz * (3.0 - 2.0 * fz);
-        double a = tempwinter$hash01(xi, zi);
-        double b = tempwinter$hash01(xi + 1, zi);
-        double c = tempwinter$hash01(xi, zi + 1);
-        double d = tempwinter$hash01(xi + 1, zi + 1);
-        double ab = a + (b - a) * fx;
-        double cd = c + (d - c) * fx;
-        return ab + (cd - ab) * fz;
+        return ChunkSnowSyncHelper.localDriftNoise01(x, z);
     }
 
     @Unique
     private static double tempwinter$hash01(int x, int z) {
-        long h = x * 341873128712L + z * 132897987541L;
-        h = (h ^ (h >>> 33)) * 0xff51afd7ed558ccdL;
-        h = (h ^ (h >>> 33)) * 0xc4ceb9fe1a85ec53L;
-        h = h ^ (h >>> 33);
-        return ((h >>> 11) & 0x1FFFFFL) / (double) 0x200000L;
+        return ChunkSnowSyncHelper.hash01(x, z);
     }
 }

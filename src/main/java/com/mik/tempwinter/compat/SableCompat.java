@@ -118,6 +118,18 @@ public final class SableCompat {
         }
     }
 
+    public static boolean isSablePlotChunk(Level level, ChunkPos chunkPos) {
+        if (!ensureReflection() || level == null || chunkPos == null) {
+            return false;
+        }
+        try {
+            Object container = getContainerMethod.invoke(null, level);
+            return container != null && Boolean.TRUE.equals(inBoundsMethod.invoke(container, chunkPos));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static Object getPoseForPlot(Level level, BlockPos pos) {
         if (!ensureReflection() || level == null || pos == null) {
             return null;
