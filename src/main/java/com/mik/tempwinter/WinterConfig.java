@@ -110,8 +110,8 @@ public final class WinterConfig {
                 .comment("Shift weather (and real-time clock if syncRealTime=true) by N hours (-24 = 24h earlier, +24 = 24h forecast, 0 = live).")
                 .defineInRange("weatherTimeOffsetHours", 0, -24, 24);
         OVERCAST_FLURRY_INTENSITY = builder
-                .comment("Light snowfall intensity (0.0-1.0) when real weather is cloudy (>=65% cloud cover) without precipitation.")
-                .defineInRange("overcastFlurryIntensity", 0.25, 0.0, 1.0);
+                .comment("Light snowfall intensity (0.0-1.0) when real weather is cloudy (>=65% cloud cover) without precipitation (0.0 = only snow during real precipitation).")
+                .defineInRange("overcastFlurryIntensity", 0.0, 0.0, 1.0);
         FREEZE_TEMPERATURE_C = builder
                 .comment("Real temperature threshold (Celsius) at or below which water freezes into ice and dry snow layers accumulate.")
                 .defineInRange("freezeTemperatureC", 0.0, -30.0, 15.0);
@@ -167,7 +167,7 @@ public final class WinterConfig {
                 .comment("Let snow settle lightly (1-2 layers) on ground beneath tree leaves.")
                 .define("underTreeSnow", true);
         WIND_BLOWN_UNDER_ROOFS = builder
-                .comment("Blow chaotic light snow (1-2 layers) up to 1-2 blocks beneath open-sided roofs and overhangs during windy weather.")
+                .comment("Blow chaotic light snow (1-2 layers) up to 1-4 blocks beneath open-sided roofs and high overhangs depending on wind and height.")
                 .define("windBlownUnderRoofs", true);
         SCOOP_SNOWBALLS = builder
                 .comment("Right-click snow layers with an empty main hand to scoop a snowball and lower the layer by 1.")

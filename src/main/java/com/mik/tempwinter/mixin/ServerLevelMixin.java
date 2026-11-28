@@ -260,7 +260,7 @@ public class ServerLevelMixin {
             }
             if (snowPos == null && WinterConfig.WIND_BLOWN_UNDER_ROOFS.get()) {
                 Direction dir = Direction.Plane.HORIZONTAL.getRandomDirection(self.random);
-                BlockPos underRoof = top.relative(dir, 1 + self.random.nextInt(2));
+                BlockPos underRoof = top.relative(dir, 1 + self.random.nextInt(4));
                 if (!self.canSeeSky(underRoof)) {
                     snowPos = tempwinter$findSnowBlockAt(self, underRoof);
                 }
@@ -432,7 +432,7 @@ public class ServerLevelMixin {
             return;
         }
         double windKmh = RealWeatherService.getCurrentWindKmh();
-        if (windKmh < 10.0) {
+        if (windKmh < 3.0) {
             return;
         }
         boolean liveWindySnow = self.isRaining()
@@ -448,13 +448,13 @@ public class ServerLevelMixin {
             return;
         }
         Direction dir = Direction.Plane.HORIZONTAL.getRandomDirection(self.random);
-        int maxReach = windKmh >= WinterConfig.BLIZZARD_WIND_THRESHOLD_KMH.get() ? 2 : 1;
+        int baseReach = windKmh >= WinterConfig.BLIZZARD_WIND_THRESHOLD_KMH.get() ? 2 : (windKmh >= 10.0 ? 2 : 1);
         long gameTime = self.getGameTime();
         boolean winterActive = SeasonCompat.isServerWinterActive();
-        double density = Math.min(0.75, 0.25 + (windKmh - 10.0) / 35.0);
+        double baseDensity = Math.min(0.75, 0.22 + Math.max(0.0, windKmh - 3.0) / 30.0);
 
         BlockPos walkPos = outsideTop;
-        for (int step = 1; step <= maxReach; step++) {
+        for (int step = 1; step <= 4; step++) {
             walkPos = walkPos.relative(dir);
             if (tempwinter$blocksWindFlow(self.getBlockState(walkPos.above()))) {
                 break;
@@ -466,12 +466,23 @@ public class ServerLevelMixin {
                 } else {
                     break;
                 }
-            } else if (self.getBlockState(walkPos).isAir() && self.getBlockState(walkPos.below()).isAir()
-                    && !self.getBlockState(walkPos.below(2)).isAir()) {
-                walkPos = walkPos.below();
+            } else {
+                for (int drop = 0; drop < 8 && self.getBlockState(walkPos.below()).isAir(); drop++) {
+                    walkPos = walkPos.below();
+                }
+                BlockState belowSnow = self.getBlockState(walkPos.below());
+                if (belowSnow.is(Blocks.SNOW) && belowSnow.getValue(SnowLayerBlock.LAYERS) < 8) {
+                    walkPos = walkPos.below();
+                }
             }
             if (self.canSeeSky(walkPos)) {
                 continue;
+            }
+            BlockPos skyAbove = self.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, walkPos);
+            int clearance = skyAbove.getY() - walkPos.getY();
+            int allowedReach = Math.min(4, baseReach + (clearance >= 7 ? 2 : (clearance >= 4 ? 1 : 0)));
+            if (step > allowedReach) {
+                break;
             }
             if (RealWeatherService.isColumnTrampled(walkPos.getX(), walkPos.getZ(), gameTime)
                     || self.getBrightness(LightLayer.BLOCK, walkPos) >= 10
@@ -487,15 +498,16 @@ public class ServerLevelMixin {
             if (!winterActive && RealWeatherService.getEffectiveTempC(RealWeatherService.getCurrentTempC(), worldY) > WinterConfig.MELT_TEMPERATURE_C.get()) {
                 continue;
             }
+            double stepDensity = baseDensity * Math.pow(0.68, step - 1);
             double noise = tempwinter$hash01(walkPos.getX() * 31 + 7, walkPos.getZ() * 17 - 3);
-            if (noise > density) {
+            if (noise > stepDensity) {
                 continue;
             }
             int capLayers = tempwinter$computeColumnCapLayers(self, walkPos, self.getBlockState(walkPos.below()), WinterConfig.MAX_SNOW_BLOCKS.get());
             if (capLayers <= 0) {
                 continue;
             }
-            int desired = (windKmh >= WinterConfig.BLIZZARD_WIND_THRESHOLD_KMH.get() && noise < density * 0.45) ? 2 : 1;
+            int desired = (windKmh >= WinterConfig.BLIZZARD_WIND_THRESHOLD_KMH.get() && step <= 2 && noise < stepDensity * 0.45) ? 2 : 1;
             tempwinter$placeShallowSnow(self, walkPos, Math.min(capLayers, desired));
         }
     }
