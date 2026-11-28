@@ -12,6 +12,8 @@ public final class ClientWeatherState {
     private static volatile double windKmh = 0.0;
     private static volatile boolean winterSeasonActive = true;
     private static volatile boolean inOverworld = true;
+    private static volatile boolean snowDepthSynced = false;
+    private static volatile double snowDepthM = 0.0;
 
     private ClientWeatherState() {
     }
@@ -24,6 +26,19 @@ public final class ClientWeatherState {
         tempC = temperatureC;
         windKmh = windSpeedKmh;
         winterSeasonActive = winterSeason;
+    }
+
+    public static void updateSnowDepth(double depthMeters) {
+        snowDepthSynced = true;
+        snowDepthM = Math.max(0.0, depthMeters);
+    }
+
+    public static boolean hasSnowDepthSync() {
+        return snowDepthSynced;
+    }
+
+    public static double getSnowDepthMeters() {
+        return snowDepthM;
     }
 
     public static boolean hasReceivedSync() {
@@ -75,5 +90,7 @@ public final class ClientWeatherState {
         windKmh = 0.0;
         winterSeasonActive = true;
         inOverworld = true;
+        snowDepthSynced = false;
+        snowDepthM = 0.0;
     }
 }

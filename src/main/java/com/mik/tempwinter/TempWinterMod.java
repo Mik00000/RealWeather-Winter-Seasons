@@ -1,9 +1,11 @@
 package com.mik.tempwinter;
 
 import com.mik.tempwinter.client.WinterClientEvents;
+import com.mik.tempwinter.compat.DistantHorizonsCompat;
 import com.mik.tempwinter.compat.SableCompat;
 import com.mik.tempwinter.compat.SeasonCompat;
 import com.mik.tempwinter.compat.TemperatureModCompat;
+import com.mik.tempwinter.network.WinterSnowDepthPayload;
 import com.mik.tempwinter.network.WinterWeatherPayload;
 import com.mik.tempwinter.weather.ChunkSnowSyncHelper;
 import com.mik.tempwinter.weather.HeatSourceHelper;
@@ -35,6 +37,7 @@ import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -51,7 +54,6 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
@@ -71,7 +73,8 @@ public class TempWinterMod {
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onLevelTickPre);
         NeoForge.EVENT_BUS.addListener(this::onLevelTickPost);
-        NeoForge.EVENT_BUS.addListener(this::onChunkLoad);
+        // Run before Distant Horizons' ChunkEvent.Load handler so newly loaded chunks already contain snow and ice.
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, this::onChunkLoad);
         NeoForge.EVENT_BUS.addListener(this::onChunkUnload);
         NeoForge.EVENT_BUS.addListener(this::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLogin);
@@ -79,6 +82,7 @@ public class TempWinterMod {
         NeoForge.EVENT_BUS.addListener(this::onRightClickBlock);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         if (FMLEnvironment.dist == Dist.CLIENT) {
+            DistantHorizonsCompat.registerClient();
             WinterClientEvents.register();
         }
     }
@@ -89,6 +93,11 @@ public class TempWinterMod {
                 WinterWeatherPayload.TYPE,
                 WinterWeatherPayload.STREAM_CODEC,
                 WinterWeatherPayload::handleClient
+        );
+        registrar.playToClient(
+                WinterSnowDepthPayload.TYPE,
+                WinterSnowDepthPayload.STREAM_CODEC,
+                WinterSnowDepthPayload::handleClient
         );
     }
 
@@ -135,18 +144,8 @@ public class TempWinterMod {
     }
 
     private void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && WinterConfig.isLoaded()) {
-            PacketDistributor.sendToPlayer(
-                    player,
-                    new WinterWeatherPayload(
-                            WinterConfig.REAL_WEATHER_ENABLED.get() && !RealWeatherService.isVanillaWeatherMode(),
-                            RealWeatherService.getIntensity(),
-                            RealWeatherService.shouldUseRain(),
-                            RealWeatherService.getCurrentTempC(),
-                            RealWeatherService.getCurrentWindKmh(),
-                            !RealWeatherService.isVanillaWeatherMode() && SeasonCompat.isWinterActive(player.level())
-                    )
-            );
+        if (event.getEntity() instanceof ServerPlayer player) {
+            RealWeatherService.sendWeatherPacketsToPlayer(player);
         }
     }
 

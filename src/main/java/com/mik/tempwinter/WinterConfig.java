@@ -58,6 +58,8 @@ public final class WinterConfig {
     public static final ModConfigSpec.BooleanValue YIELD_TO_AMBIENT_SOUNDS;
     public static final ModConfigSpec.BooleanValue YIELD_TO_WEATHER_MODS;
     public static final ModConfigSpec.BooleanValue YIELD_TO_SNOW_REAL_MAGIC;
+    public static final ModConfigSpec.BooleanValue DISTANT_HORIZONS_INTEGRATION;
+    public static final ModConfigSpec.IntValue DISTANT_HORIZONS_REFRESH_SECONDS;
     public static final ModConfigSpec.BooleanValue WINTER_WATER_COLOR;
     public static final ModConfigSpec.BooleanValue WINTER_FOG;
     public static final ModConfigSpec.BooleanValue FOG_WITH_SHADERS;
@@ -252,6 +254,12 @@ public final class WinterConfig {
         YIELD_TO_SNOW_REAL_MAGIC = builder
                 .comment("Yield live snowfall layer cap when Snow! Real Magic! is installed (so slabs/stairs/fences/plants snowlog via SRM) while keeping protections, snow_depth cover, smooth drifts, and melt active.")
                 .define("yieldToSnowRealMagic", true);
+        DISTANT_HORIZONS_INTEGRATION = builder
+                .comment("Dynamically tint Distant Horizons LOD water (ice) and surface terrain (snow) to match real weather and chunk freezing.")
+                .define("distantHorizonsIntegration", true);
+        DISTANT_HORIZONS_REFRESH_SECONDS = builder
+                .comment("Minimum cooldown in seconds between Distant Horizons LOD render-cache refreshes when weather or snow depth changes.")
+                .defineInRange("distantHorizonsRefreshSeconds", 15, 3, 300);
         builder.pop();
 
         SPEC = builder.build();

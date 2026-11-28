@@ -6,10 +6,12 @@ import com.google.gson.JsonObject;
 import com.mik.tempwinter.WinterConfig;
 import com.mik.tempwinter.client.ShaderAndModCompat;
 import com.mik.tempwinter.compat.SeasonCompat;
+import com.mik.tempwinter.network.WinterSnowDepthPayload;
 import com.mik.tempwinter.network.WinterWeatherPayload;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
@@ -292,9 +294,7 @@ public final class RealWeatherService {
 
         if (normalized.equals("vanilla")) {
             server.overworld().setWeatherParameters(6000, 0, false, false);
-            PacketDistributor.sendToAllPlayers(
-                    new WinterWeatherPayload(false, 1.0F, false, currentTempC, 0.0, false)
-            );
+            broadcastWeatherPackets(server, false, 1.0F, false, currentTempC, 0.0, false, 0.0);
             return true;
         }
 
@@ -327,9 +327,7 @@ public final class RealWeatherService {
             currentThunder = false;
             server.overworld().setWeatherParameters(durationTicks, 0, false, false);
         }
-        PacketDistributor.sendToAllPlayers(
-                new WinterWeatherPayload(true, currentIntensity, shouldUseRain(), currentTempC, currentWindKmh, SeasonCompat.isWinterActive(server.overworld()))
-        );
+        broadcastWeatherPackets(server, true, currentIntensity, shouldUseRain(), currentTempC, currentWindKmh, SeasonCompat.isWinterActive(server.overworld()), currentSnowDepthM);
         if (normalized.equals("snow") || normalized.equals("rain") || normalized.equals("thunder")) {
             firstSyncCompleted = true;
             ChunkSnowSyncHelper.enqueueAllLoadedForCatchup();
@@ -410,6 +408,51 @@ public final class RealWeatherService {
             return false;
         }
         return effectiveTempC <= WinterConfig.FREEZE_TEMPERATURE_C.get();
+    }
+
+    public static void broadcastWeatherPackets(
+            MinecraftServer server,
+            boolean active,
+            float intensity,
+            boolean isRain,
+            double tempC,
+            double windKmh,
+            boolean winterSeasonActive,
+            double snowDepthM
+    ) {
+        if (server == null) {
+            return;
+        }
+        WinterWeatherPayload weatherPayload = new WinterWeatherPayload(active, intensity, isRain, tempC, windKmh, winterSeasonActive);
+        WinterSnowDepthPayload depthPayload = new WinterSnowDepthPayload(snowDepthM);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            PacketDistributor.sendToPlayer(player, weatherPayload);
+            if (player.connection.hasChannel(WinterSnowDepthPayload.TYPE)) {
+                PacketDistributor.sendToPlayer(player, depthPayload);
+            }
+        }
+    }
+
+    public static void sendWeatherPacketsToPlayer(ServerPlayer player) {
+        if (player == null || !WinterConfig.isLoaded()) {
+            return;
+        }
+        boolean active = WinterConfig.REAL_WEATHER_ENABLED.get() && !isVanillaWeatherMode();
+        boolean winterSeason = !isVanillaWeatherMode() && SeasonCompat.isWinterActive(player.level());
+        PacketDistributor.sendToPlayer(
+                player,
+                new WinterWeatherPayload(
+                        active,
+                        getIntensity(),
+                        shouldUseRain(),
+                        getCurrentTempC(),
+                        getCurrentWindKmh(),
+                        winterSeason
+                )
+        );
+        if (player.connection.hasChannel(WinterSnowDepthPayload.TYPE)) {
+            PacketDistributor.sendToPlayer(player, new WinterSnowDepthPayload(active ? getSnowDepthMeters() : 0.0));
+        }
     }
 
     public static void onServerStart(MinecraftServer server) {
@@ -549,7 +592,7 @@ public final class RealWeatherService {
         boolean useRain = shouldUseRain();
         boolean winterActive = SeasonCompat.isWinterActive(overworld);
         SeasonCompat.syncRealSeasonIfNeeded(server);
-        PacketDistributor.sendToAllPlayers(new WinterWeatherPayload(true, currentIntensity, useRain, currentTempC, currentWindKmh, winterActive));
+        broadcastWeatherPackets(server, true, currentIntensity, useRain, currentTempC, currentWindKmh, winterActive, currentSnowDepthM);
         LOGGER.info("[TempWinter] Weather sync ({}): intensity={}, temp={}C, mode={}, thunder={}, freeze={}, snowLayers={}",
                 update.summary(), String.format(Locale.ROOT, "%.2f", currentIntensity),
                 String.format(Locale.ROOT, "%.1f", currentTempC),

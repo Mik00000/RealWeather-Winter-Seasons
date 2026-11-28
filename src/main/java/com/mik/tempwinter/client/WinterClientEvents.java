@@ -1,6 +1,7 @@
 package com.mik.tempwinter.client;
 
 import com.mik.tempwinter.WinterConfig;
+import com.mik.tempwinter.compat.DistantHorizonsCompat;
 import com.mik.tempwinter.weather.ClientWeatherState;
 import com.mik.tempwinter.weather.RealWeatherService;
 import net.minecraft.client.Minecraft;
@@ -47,20 +48,24 @@ public final class WinterClientEvents {
 
     private static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientWeatherState.reset();
+        DistantHorizonsCompat.resetClientState();
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {
-        if (!WinterConfig.isEnabled()) {
-            return;
-        }
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         Level level = mc.level;
+        if (level != null) {
+            ClientWeatherState.setInOverworld(level.dimension().equals(Level.OVERWORLD));
+            DistantHorizonsCompat.tickClient(mc);
+        }
+        if (!WinterConfig.isEnabled()) {
+            return;
+        }
         if (mc.isPaused() || player == null || level == null || player.isSpectator()) {
             return;
         }
-        boolean inOverworld = level.dimension().equals(Level.OVERWORLD);
-        ClientWeatherState.setInOverworld(inOverworld);
+        boolean inOverworld = ClientWeatherState.isInOverworld();
         if (!inOverworld || (WinterConfig.REAL_WEATHER_ENABLED.get() && ClientWeatherState.isExplicitlyDisabled())) {
             return;
         }
