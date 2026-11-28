@@ -44,8 +44,10 @@ import java.util.concurrent.CompletableFuture;
 public final class RealWeatherService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new Gson();
+    private static final int MAX_JSON_BODY_CHARS = 1_048_576;
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(8))
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
     private static volatile float currentIntensity = 0.5F;
@@ -653,17 +655,10 @@ public final class RealWeatherService {
                         "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,precipitation,rain,snowfall,snow_depth,cloud_cover,weather_code,wind_speed_10m&timezone=auto",
                         resolvedLat, resolvedLon);
             }
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("User-Agent", "TempWinter-MC/1.0")
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() != 200) {
-                LOGGER.warn("[TempWinter] Open-Meteo returned HTTP {}, trying fallback API", resp.statusCode());
+            JsonObject root = sendJsonGet(url, Duration.ofSeconds(10), "Open-Meteo");
+            if (root == null) {
                 return null;
             }
-            JsonObject root = GSON.fromJson(resp.body(), JsonObject.class);
             if (root.has("utc_offset_seconds") && !root.get("utc_offset_seconds").isJsonNull()) {
                 resolvedUtcOffsetSeconds = root.get("utc_offset_seconds").getAsInt();
             }
@@ -756,17 +751,10 @@ public final class RealWeatherService {
     private static PendingUpdate fetchFromWttrIn(float overcastFlurry, boolean windBoost) {
         try {
             String url = String.format(Locale.ROOT, "https://wttr.in/%.4f,%.4f?format=j1", resolvedLat, resolvedLon);
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("User-Agent", "TempWinter-MC/1.0")
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() != 200) {
-                LOGGER.warn("[TempWinter] Fallback wttr.in returned HTTP {}", resp.statusCode());
+            JsonObject root = sendJsonGet(url, Duration.ofSeconds(10), "wttr.in");
+            if (root == null) {
                 return null;
             }
-            JsonObject root = GSON.fromJson(resp.body(), JsonObject.class);
             JsonArray arr = root.getAsJsonArray("current_condition");
             if (arr == null || arr.isEmpty()) {
                 return null;
@@ -796,8 +784,8 @@ public final class RealWeatherService {
 
     private static void resolveLocation(String city, double fallbackLat, double fallbackLon) {
         if (city.equalsIgnoreCase("auto") || city.isEmpty()) {
-            if (tryIpApi("http://ip-api.com/json/?fields=status,city,lat,lon", true)
-                    || tryIpApi("https://ipapi.co/json/", false)) {
+            if (tryIpApi("https://ipapi.co/json/", false)
+                    || tryIpApi("https://ipwho.is/", true)) {
                 cachedCityKey = city;
                 return;
             }
@@ -811,64 +799,74 @@ public final class RealWeatherService {
         cachedCityKey = city;
     }
 
-    private static boolean tryIpApi(String url, boolean isIpApiCom) {
-        try {
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(6))
-                    .header("User-Agent", "TempWinter-MC/1.0")
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() != 200) {
-                return false;
-            }
-            JsonObject obj = GSON.fromJson(resp.body(), JsonObject.class);
-            if (isIpApiCom) {
-                if (!obj.has("status") || !"success".equalsIgnoreCase(obj.get("status").getAsString())) {
-                    return false;
-                }
-                resolvedLat = obj.get("lat").getAsDouble();
-                resolvedLon = obj.get("lon").getAsDouble();
-                resolvedLabel = obj.has("city") ? obj.get("city").getAsString() + " (IP)" : "Auto-IP";
-                return true;
-            } else if (!obj.has("error") && obj.has("latitude") && obj.has("longitude")
-                    && !obj.get("latitude").isJsonNull() && !obj.get("longitude").isJsonNull()) {
-                resolvedLat = obj.get("latitude").getAsDouble();
-                resolvedLon = obj.get("longitude").getAsDouble();
-                resolvedLabel = obj.has("city") ? obj.get("city").getAsString() + " (IP)" : "Auto-IP";
-                return true;
-            }
-        } catch (Exception e) {
-            LOGGER.warn("[TempWinter] IP geolocation failed ({}): {}", url, e.getMessage());
+    private static boolean tryIpApi(String url, boolean requireSuccessFlag) {
+        JsonObject obj = sendJsonGet(url, Duration.ofSeconds(6), "IP geolocation");
+        if (obj == null) {
+            return false;
+        }
+        if (requireSuccessFlag && (!obj.has("success") || !obj.get("success").getAsBoolean())) {
+            return false;
+        }
+        if (!obj.has("error") && obj.has("latitude") && obj.has("longitude")
+                && !obj.get("latitude").isJsonNull() && !obj.get("longitude").isJsonNull()) {
+            resolvedLat = obj.get("latitude").getAsDouble();
+            resolvedLon = obj.get("longitude").getAsDouble();
+            resolvedLabel = obj.has("city") && !obj.get("city").isJsonNull()
+                    ? obj.get("city").getAsString() + " (IP)"
+                    : "Auto-IP";
+            return true;
         }
         return false;
     }
 
     private static boolean tryOpenMeteoGeocode(String city) {
+        String encoded = URLEncoder.encode(city, StandardCharsets.UTF_8);
+        String url = "https://geocoding-api.open-meteo.com/v1/search?name=" + encoded + "&count=1&language=en&format=json";
+        JsonObject root = sendJsonGet(url, Duration.ofSeconds(8), "Open-Meteo geocode");
+        if (root != null) {
+            JsonArray results = root.getAsJsonArray("results");
+            if (results != null && !results.isEmpty()) {
+                JsonObject first = results.get(0).getAsJsonObject();
+                resolvedLat = first.get("latitude").getAsDouble();
+                resolvedLon = first.get("longitude").getAsDouble();
+                resolvedLabel = first.has("name") ? first.get("name").getAsString() : city;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Executes an HTTPS-only GET request without following redirects and parses a size-bounded JSON object.
+     */
+    private static JsonObject sendJsonGet(String url, Duration timeout, String sourceName) {
         try {
-            String encoded = URLEncoder.encode(city, StandardCharsets.UTF_8);
-            URI uri = URI.create("https://geocoding-api.open-meteo.com/v1/search?name=" + encoded + "&count=1&language=en&format=json");
+            URI uri = URI.create(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                LOGGER.warn("[TempWinter] Blocked non-HTTPS request for {}", sourceName);
+                return null;
+            }
             HttpRequest req = HttpRequest.newBuilder(uri)
-                    .timeout(Duration.ofSeconds(8))
+                    .timeout(timeout)
                     .header("User-Agent", "TempWinter-MC/1.0")
+                    .header("Accept", "application/json")
                     .GET()
                     .build();
             HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() == 200) {
-                JsonObject root = GSON.fromJson(resp.body(), JsonObject.class);
-                JsonArray results = root.getAsJsonArray("results");
-                if (results != null && !results.isEmpty()) {
-                    JsonObject first = results.get(0).getAsJsonObject();
-                    resolvedLat = first.get("latitude").getAsDouble();
-                    resolvedLon = first.get("longitude").getAsDouble();
-                    resolvedLabel = first.has("name") ? first.get("name").getAsString() : city;
-                    return true;
-                }
+            if (resp.statusCode() != 200) {
+                LOGGER.warn("[TempWinter] {} returned HTTP {}", sourceName, resp.statusCode());
+                return null;
             }
+            String body = resp.body();
+            if (body == null || body.isEmpty() || body.length() > MAX_JSON_BODY_CHARS) {
+                LOGGER.warn("[TempWinter] {} returned empty or oversized response", sourceName);
+                return null;
+            }
+            return GSON.fromJson(body, JsonObject.class);
         } catch (Exception e) {
-            LOGGER.warn("[TempWinter] Failed to geocode '{}': {}", city, e.getMessage());
+            LOGGER.warn("[TempWinter] {} request failed: {}", sourceName, e.getMessage());
+            return null;
         }
-        return false;
     }
 
     private static float computeIntensity(double precipMm, double snowCm, int cloudCoverPct, double windKmh,

@@ -19,13 +19,27 @@ Download ready-to-play `.jar` builds from the **[Releases](../../releases/latest
 
 *(Requires no external library mods; Forge 1.20.1 bundles MixinExtras via Jar-in-Jar.)*
 
+## Third-Party API & Privacy Notice
+
+When `realWeatherEnabled = true` (default), the **server** (or singleplayer host) periodically makes outbound **HTTPS-only** requests to third-party web services:
+
+- **Weather & Geocoding:** [Open-Meteo](https://open-meteo.com/) (`api.open-meteo.com`, `geocoding-api.open-meteo.com`) with automatic [wttr.in](https://wttr.in/) fallback.
+- **Optional IP Geolocation (`cityName = "auto"`):** [ipapi.co](https://ipapi.co/) with [ipwho.is](https://ipwho.is/) fallback, used to resolve approximate city coordinates from the server's public IP.
+
+**Privacy & Control:**
+- Multiplayer clients **never** contact external APIs directly; only the server polls weather data and syncs compact weather state packets to clients.
+- No personal data, usernames, or Minecraft world data are sent—only the configured city name or approximate coordinates.
+- To disable IP geolocation completely, set `cityName` to a fixed city (e.g. `"Kyiv"`) or `"fallback"`/`realWeatherEnabled = false` in config.
+- All requests enforce HTTPS, disable HTTP redirects, use short timeouts, and bound response sizes.
+
 ## Features
 
-- **Real-World Weather, Snow Depth & Offline Thaw Sync:** Polls **Open-Meteo** (with automatic **wttr.in** fallback) using a city name or dynamic `auto` IP geolocation (`http://ip-api.com/json/` + `ipapi.co` fallback). Ground snow and snowfall buildup scale directly from Open-Meteo `snow_depth` (with natural `0.60x–1.45x` drift variation so in-game snow matches outside), blanket newly visited chunks after offline snowfall, and check missed hourly history (`past_days`) when restarting so overnight thaws (`> meltTemperatureC`) still clear old snow even if it freezes again by morning.
+- **Real-World Weather, Snow Depth & Offline Thaw Sync:** Polls **Open-Meteo** (with automatic **wttr.in** fallback) using a city name or `auto` HTTPS IP geolocation (`ipapi.co` + `ipwho.is`). Ground snow and snowfall buildup scale directly from Open-Meteo `snow_depth` (with natural `0.60x–1.45x` drift variation so in-game snow matches outside), seamlessly sync newly visited chunks (`ChunkEvent.Load`) so there are no snow/ice borders, and check missed hourly history (`past_days`) on startup so overnight thaws (`> meltTemperatureC`) still clear old snow even if it freezes again by morning.
 - **3-State Precipitation & Smart Melt Threshold:**
   - `<= 0.0°C`: Snowfall, uneven snowdrifts (up to `3` blocks / 24 layers via smooth 2D noise), and water freezing.
   - `0.0°C .. 1.5°C` (`meltTemperatureC`): Wet snow in air; existing ground snow holds steady without melting prematurely.
   - `> 1.5°C` (or warm rain): Snow layers and sky-exposed ice gradually melt; `> 3.0°C` switches to real rain and WMO thunderstorms (`95, 96, 99`).
+  - `overcastFlurryIntensity = 0.0` by default (snows only during real precipitation; configurable for light flurries under heavy cloud cover).
 - **Disables Vanilla Weather Cycle:** Prevents random vanilla storms and sleep-induced weather resets in the Overworld while real weather is active.
 - **Interactive Snow & Ice Physics:**
   - **Snow Trampling & Hand Scooping:** Walking on multi-layer snow compresses it down to 1 layer (keeping footpaths clear); right-clicking snow layers with an empty hand scoops a snowball.
@@ -55,6 +69,8 @@ No hard dependencies. Optional runtime compatibility is built in for:
 - **Temperature Survival (`Cold Sweat`, `Tough As Nails`, `Legendary Survival Overhaul`, `Homeostatic`):** Provides clean base ambient temperature via `Biome.getBaseTemperature()` and TAN's positional modifier, yielding the screen frost overlay.
 - **HUD & Tooltips (`Jade`):** Native snow/ice temperature & fragile ice tooltips + `F3` debug weather line.
 - **Physics Ships & Contraptions (`Sable`):** Resolves plot-local blocks to real-world altitude (`y > 120` airship cold & snow retention), checks deck orientation so inverted/capsized hulls don't catch snow upside-down, and maps player feet/warmth onto moving decks for snow trampling, fragile ice, and ship heat sources.
+- **Distant Horizons (`3.3.3+`):** Live LOD ice and snow coloring via DH API block-color overrides (`distantHorizonsIntegration`, `distantHorizonsRefreshSeconds`) without mutating DH's chunk database.
+- **Voxy (`0.2.x`, Fabric via Connector & NeoForge ports):** Live GLSL LOD snow and ice rendering (`voxyIntegration`, Iris-compatible) via `SceneUniform` padding without mutating Voxy's disk cache.
 - **Atmosphere & Weather (`Particle Rain`, `Snow! Real Magic!`, `Immersive Weathering: Renewed`, `AmbientSounds 6`, `Fog`, `WinterParticles`, `Breath.`, `Simple Clouds`, `Weather2`, `The Weather Update`, `LocalizedWeather`):** Yields overlapping fog, particles, wind sounds, or storm loops automatically; with `Snow! Real Magic!`, live snowlogging on stairs/fences/plants stays in SRM while RealWeather keeps `snow_depth` cover, smooth drifts, heat/Create protections, and IRL melt temperature active.
 
 ## Configuration
