@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -178,7 +179,8 @@ public final class SableCompat {
     }
 
     /**
-     * Returns true unless {@code pos} belongs to a Sable construction tilted beyond ~63 degrees or upside down.
+     * Returns true unless {@code pos} belongs to a Sable construction that is tilted beyond ~63 degrees,
+     * upside down, or parked under a real-world roof / bright artificial light.
      */
     public static boolean canSnowStickOnDeck(Level level, BlockPos pos) {
         Object pose = getPoseForPlot(level, pos);
@@ -187,7 +189,17 @@ public final class SableCompat {
         }
         try {
             Vec3 worldUp = (Vec3) transformNormalMethod.invoke(pose, LOCAL_UP);
-            return worldUp.y >= 0.45;
+            if (worldUp.y < 0.45) {
+                return false;
+            }
+            Vec3 worldPos = (Vec3) transformPositionMethod.invoke(pose, Vec3.atCenterOf(pos));
+            BlockPos worldBlockPos = BlockPos.containing(worldPos);
+            if (level.isLoaded(worldBlockPos)) {
+                if (!level.canSeeSky(worldBlockPos) || level.getBrightness(LightLayer.BLOCK, worldBlockPos) >= 10) {
+                    return false;
+                }
+            }
+            return true;
         } catch (Throwable ignored) {
             return true;
         }
