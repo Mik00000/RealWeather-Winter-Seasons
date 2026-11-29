@@ -28,9 +28,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Seamless chunk snow and ice synchronization:
- * - Newly loaded Overworld chunks are filled immediately in ChunkEvent.Load (before reaching the client)
- *   so Sodium builds meshes once with zero visual pop-in or chunk border seams.
- * - Already-loaded chunks catch up smoothly at 1 chunk per 2 ticks sorted closest to players.
+ * - Newly loaded Overworld chunks are queued in ChunkEvent.Load (never mutating blocks synchronously
+ *   inside chunk load, avoiding neighbor-chunk deadlocks with mods like Sable).
+ * - Queued chunks are processed on server ticks once all 8 neighbors are loaded, sorted closest to players.
  */
 public final class ChunkSnowSyncHelper {
     private static final Set<Long> LOADED_OVERWORLD_CHUNKS = ConcurrentHashMap.newKeySet();
@@ -60,13 +60,9 @@ public final class ChunkSnowSyncHelper {
         if (!WinterConfig.isEnabled() || !WinterConfig.PLACE_SNOW_BLOCKS.get() || RealWeatherService.isVanillaWeatherMode()) {
             return;
         }
-        if (!RealWeatherService.hasCompletedFirstSync()) {
-            synchronized (CATCHUP_QUEUE) {
-                CATCHUP_QUEUE.add(key);
-            }
-            return;
+        synchronized (CATCHUP_QUEUE) {
+            CATCHUP_QUEUE.add(key);
         }
-        syncChunkColumns(level, chunk, false);
     }
 
     public static void onChunkUnload(ServerLevel level, ChunkPos pos) {
@@ -87,45 +83,87 @@ public final class ChunkSnowSyncHelper {
     }
 
     public static void tickCatchup(MinecraftServer server) {
-        if (server.getTickCount() % 2 != 0
-                || !WinterConfig.isEnabled()
+        if (!WinterConfig.isEnabled()
                 || !WinterConfig.PLACE_SNOW_BLOCKS.get()
-                || RealWeatherService.isVanillaWeatherMode()) {
+                || RealWeatherService.isVanillaWeatherMode()
+                || !RealWeatherService.hasCompletedFirstSync()) {
             return;
         }
         ServerLevel level = server.overworld();
-        Long nextKey = pollClosestChunkKey(level);
-        if (nextKey == null) {
-            return;
+        int budget = getCatchupBudget();
+        for (int i = 0; i < budget; i++) {
+            Long nextKey = pollClosestReadyChunkKey(level);
+            if (nextKey == null) {
+                return;
+            }
+            int cx = ChunkPos.getX(nextKey);
+            int cz = ChunkPos.getZ(nextKey);
+            LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+            if (chunk == null || SableCompat.isSablePlotChunk(level, chunk.getPos())) {
+                continue;
+            }
+            syncChunkColumns(level, chunk, true);
         }
-        int cx = ChunkPos.getX(nextKey);
-        int cz = ChunkPos.getZ(nextKey);
-        if (!level.hasChunk(cx, cz)) {
-            return;
-        }
-        LevelChunk chunk = level.getChunk(cx, cz);
-        if (SableCompat.isSablePlotChunk(level, chunk.getPos())) {
-            return;
-        }
-        syncChunkColumns(level, chunk, true);
     }
 
-    private static Long pollClosestChunkKey(ServerLevel level) {
+    private static int getCatchupBudget() {
+        synchronized (CATCHUP_QUEUE) {
+            int size = CATCHUP_QUEUE.size();
+            if (size <= 0) {
+                return 0;
+            }
+            return size > 24 ? 2 : 1;
+        }
+    }
+
+    private static boolean areNeighborsLoaded(ServerLevel level, int cx, int cz) {
+        var source = level.getChunkSource();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (source.getChunkNow(cx + dx, cz + dz) == null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static Long pollClosestReadyChunkKey(ServerLevel level) {
         synchronized (CATCHUP_QUEUE) {
             if (CATCHUP_QUEUE.isEmpty()) {
                 return null;
             }
             if (level.players().isEmpty()) {
                 Iterator<Long> it = CATCHUP_QUEUE.iterator();
-                Long first = it.next();
-                it.remove();
-                return first;
+                while (it.hasNext()) {
+                    Long key = it.next();
+                    int cx = ChunkPos.getX(key);
+                    int cz = ChunkPos.getZ(key);
+                    if (level.getChunkSource().getChunkNow(cx, cz) == null) {
+                        it.remove();
+                        continue;
+                    }
+                    if (areNeighborsLoaded(level, cx, cz)) {
+                        it.remove();
+                        return key;
+                    }
+                }
+                return null;
             }
             Long bestKey = null;
             long bestDistSq = Long.MAX_VALUE;
-            for (Long key : CATCHUP_QUEUE) {
+            Iterator<Long> it = CATCHUP_QUEUE.iterator();
+            while (it.hasNext()) {
+                Long key = it.next();
                 int cx = ChunkPos.getX(key);
                 int cz = ChunkPos.getZ(key);
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) {
+                    it.remove();
+                    continue;
+                }
+                if (!areNeighborsLoaded(level, cx, cz)) {
+                    continue;
+                }
                 for (ServerPlayer player : level.players()) {
                     int px = player.blockPosition().getX() >> 4;
                     int pz = player.blockPosition().getZ() >> 4;
