@@ -289,11 +289,14 @@ public class TempWinterMod {
             return;
         }
         int layers = state.getValue(SnowLayerBlock.LAYERS);
-        if (layers <= 1) {
-            level.removeBlock(pos, false);
-        } else {
-            level.setBlockAndUpdate(pos, state.setValue(SnowLayerBlock.LAYERS, layers - 1));
-        }
+        BlockState newState = (layers <= 1) ? Blocks.AIR.defaultBlockState()
+                : state.setValue(SnowLayerBlock.LAYERS, layers - 1);
+        // UPDATE_ALL (35) = UPDATE_NEIGHBORS | UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE | UPDATE_SUPPRESS_DROPS
+        // UPDATE_KNOWN_SHAPE forces Sodium to recompute face-culling on the block below
+        level.setBlock(pos, newState, Block.UPDATE_ALL);
+        // Also notify the block below so its top face gets re-rendered
+        BlockPos below = pos.below();
+        level.sendBlockUpdated(below, level.getBlockState(below), level.getBlockState(below), Block.UPDATE_CLIENTS);
         ItemStack snowball = new ItemStack(Items.SNOWBALL);
         if (!player.getInventory().add(snowball)) {
             player.drop(snowball, false);
